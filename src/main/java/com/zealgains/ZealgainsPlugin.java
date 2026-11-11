@@ -24,7 +24,7 @@ import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.CommandExecuted;
-import net.runelite.api.events.FriendsChatChanged;
+import net.runelite.api.events.FriendsChatSync;
 import net.runelite.api.events.FriendsChatMemberJoined;
 import net.runelite.api.events.FriendsChatMemberLeft;
 import net.runelite.api.events.GameStateChanged;
@@ -35,6 +35,10 @@ import net.runelite.api.widgets.Widget;
 import net.runelite.client.Notifier;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.FlashNotification;
+import net.runelite.client.config.Notification;
+import net.runelite.client.config.NotificationSound;
+import net.runelite.client.config.RequestFocusType;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.Plugin;
@@ -165,17 +169,31 @@ public class ZealgainsPlugin extends Plugin
 	private int lastKnownGameSeconds = -1;
 	// Timer value from the previous in-game tick, used by checkTimeAlerts() to detect the countdown crossing a target
 	private int prevTimeAlertSeconds = -1;
+	// Game timer widget visible last tick — lets onGameTick tell the side panel when a game is over
+	private boolean gameTimerWasShowing = false;
 
 	// Lobby size — tracked live from widget 434.6, frozen when lobby timer hits 0
 	private int lobbyPlayerCount = 0;
 	private boolean lobbyCountSet = false;
 	private int prevLobbyTimerSeconds = -1;
 
+	// Time the last ban list request was actually sent — shared 5-minute gate for ::zgsync and automatic refreshes
 	private long lastBanListFetch = 0;
 	private static final long BAN_LIST_COOLDOWN_MS = 5 * 60 * 1000L;
+	// The ban list only refreshes while logged in. Startup, the 30-min timer and a config change made while
+	// logged out set this; onGameTick (which only runs while logged in) sends it once the 5-minute gate has
+	// passed, so logging out/in or hopping repeatedly can't fetch more than once per 5 minutes. Posting the
+	// result to chat on the login screen also made core LootTrackerPlugin.onChatMessage throw a NullPointerException.
+	// Set from the executor thread by the 30-min timer.
+	private volatile boolean banListFetchPending = false;
 	private long lastBroadcastReset = 0;
 	// Tracks the local player's Soul Wars team; resets to 0 on any exit (idle-kick, normal end, lobby)
 	private static final int VARBIT_SOUL_WARS_TEAM = 3815;
+	// Activity bar: 0 (idle-kicked) to 800 (full). Same varbit/scale the Soul Wars Plugin Hub plugin uses.
+	private static final int VARBIT_SOUL_WARS_ACTIVITY = 9794;
+	private static final int ACTIVITY_MAX = 800;
+	// True once the Activity Warning has fired; re-arms when the bar climbs back above the threshold
+	private boolean activityWarned = false;
 
 	// Matches the leading call-shaped prefix of a token — used to walk the leading run of tokens
 	// in a message rather than searching for calls anywhere in the sentence (see onChatMessage).
@@ -269,10 +287,9 @@ public class ZealgainsPlugin extends Plugin
 		overlayManager.add(obeliskOverlay);
 		resetKills();
 
-		lastBanListFetch = System.currentTimeMillis();
-		fetchBanList();
+		banListFetchPending = true;
 
-		banListRefreshTask = executor.scheduleAtFixedRate(this::fetchBanList, 30, 30, TimeUnit.MINUTES);
+		banListRefreshTask = executor.scheduleAtFixedRate(() -> banListFetchPending = true, 30, 30, TimeUnit.MINUTES);
 	}
 
 	@Override
@@ -288,6 +305,7 @@ public class ZealgainsPlugin extends Plugin
 		overlayManager.remove(obeliskOverlay);
 		resetKills();
 		bannedPlayers.clear();
+		banListFetchPending = false;
 		cachedMajorityWorld = -1;
 	}
 
@@ -308,7 +326,7 @@ public class ZealgainsPlugin extends Plugin
 		}
 		else if (event.getKey().equals("banListUrl") || event.getKey().equals("enableBanList"))
 		{
-			fetchBanList();
+			clientThread.invokeLater(this::requestBanListRefresh);
 		}
 		else if (event.getKey().equals("dumpAlertMode") && "ALL".equals(event.getNewValue()))
 		{
@@ -394,9 +412,9 @@ public class ZealgainsPlugin extends Plugin
 	// --- FC EVENT LISTENERS ---
 
 	@Subscribe
-	public void onFriendsChatChanged(FriendsChatChanged event)
+	public void onFriendsChatSync(FriendsChatSync event)
 	{
-		// Recompute when joining or leaving an FC entirely
+		// Recompute on a full FC sync: joining, re-syncing, or leaving (isSync() == false)
 		cachedMajorityWorld = getMajorityWorld(client.getFriendsChatManager());
 	}
 
@@ -458,6 +476,12 @@ public class ZealgainsPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
+		if (banListFetchPending && System.currentTimeMillis() - lastBanListFetch >= BAN_LIST_COOLDOWN_MS)
+		{
+			banListFetchPending = false;
+			fetchBanList(false);
+		}
+
 		int seconds = getGameTimeRemaining();
 
 		// Lobby detection via widget 434.0 — independent of the game timer
@@ -509,6 +533,13 @@ public class ZealgainsPlugin extends Plugin
 			if (!lobbyCountSet && lobbyPlayerCount > 0) lobbyCountSet = true;
 		}
 
+		// The side panel only hears about the game through updateGameStatus(), and the end-of-game reset can
+		// run while the timer is still on screen — so tell it once when the timer goes away.
+		boolean timerShowing = seconds != -1;
+		if (!timerShowing && gameTimerWasShowing && panel != null)
+			panel.updateGameStatus(-1, 0, 0);
+		gameTimerWasShowing = timerShowing;
+
 		if (seconds == -1) return;
 
 		// Capture live game state so the end-of-game summary has accurate final values
@@ -538,6 +569,11 @@ public class ZealgainsPlugin extends Plugin
 	@Subscribe
 	public void onVarbitChanged(VarbitChanged event)
 	{
+		if (event.getVarbitId() == VARBIT_SOUL_WARS_ACTIVITY)
+		{
+			checkActivityWarning(event.getValue());
+			return;
+		}
 		if (event.getVarbitId() != VARBIT_SOUL_WARS_TEAM) return;
 		switch (event.getValue())
 		{
@@ -547,8 +583,7 @@ public class ZealgainsPlugin extends Plugin
 				varbitTeam = null;
 				if (config.autoClear())
 				{
-					if (config.showGameSummary()) printGameSummary();
-					resetKills();
+					finishGame();
 				}
 				break;
 		}
@@ -718,8 +753,7 @@ public class ZealgainsPlugin extends Plugin
 			{
 				if (config.autoClear())
 				{
-					if (config.showGameSummary()) printGameSummary();
-					resetKills();
+					finishGame();
 				}
 				return;
 			}
@@ -971,6 +1005,10 @@ public class ZealgainsPlugin extends Plugin
 					"  Respawn timers: Blue " + (blueAvatarDeathMillis < 0 ? "alive" : (nowMs - blueAvatarDeathMillis) / 1000 + "s since death")
 							+ ", Red " + (redAvatarDeathMillis < 0 ? "alive" : (nowMs - redAvatarDeathMillis) / 1000 + "s since death")
 							+ ", shown=" + getVisibleRespawnSeconds(), null);
+			int activity = client.getVarbitValue(VARBIT_SOUL_WARS_ACTIVITY);
+			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
+					"  Activity: " + activity + "/" + ACTIVITY_MAX + " (" + (activity * 100 / ACTIVITY_MAX) + "%)"
+							+ ", warned=" + activityWarned, null);
 
 			Widget redKillsW  = client.getWidget(375, 12);
 			Widget blueKillsW = client.getWidget(375, 11);
@@ -997,9 +1035,8 @@ public class ZealgainsPlugin extends Plugin
 				client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Zealgains: Please wait " + secondsLeft + "s before syncing again.", null);
 				return;
 			}
-			lastBanListFetch = now;
 			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Zealgains: Fetching latest ban list...", null);
-			fetchBanList();
+			fetchBanList(true);
 		}
 	}
 
@@ -1142,11 +1179,9 @@ public class ZealgainsPlugin extends Plugin
 				? String.format("%d:%02d", lastKnownGameSeconds / 60, lastKnownGameSeconds % 60)
 				: "unknown";
 
-		// Prefer live widget read so the score is accurate even if the interface closes on the same tick as game end
-		Widget redScoreW  = client.getWidget(375, 12);
-		Widget blueScoreW = client.getWidget(375, 11);
-		int redScore  = (redScoreW  != null && redScoreW.getText()  != null) ? Math.max(0, parseWidgetValue(redScoreW.getText()))  : lastGameRedScore;
-		int blueScore = (blueScoreW != null && blueScoreW.getText() != null) ? Math.max(0, parseWidgetValue(blueScoreW.getText())) : lastGameBlueScore;
+		int[] score = readFinalScore();
+		int redScore = score[0];
+		int blueScore = score[1];
 
 		String header  = "<col=" + colorToHex(config.summaryHeaderColor()) + ">=== Zealgains: Game Summary ===</col>";
 		String redLine = red.length() > 0   ? "<col=" + colorToHex(config.summaryRedColor())  + ">Red Calls — "  + red.toString().trim()  + "</col>" : null;
@@ -1158,6 +1193,31 @@ public class ZealgainsPlugin extends Plugin
 		if (redLine  != null) client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", redLine,  null);
 		if (blueLine != null) client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", blueLine, null);
 		client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", scoreLine, null);
+	}
+
+	// Returns {red, blue}. Prefers a live widget read so the score is accurate even if the interface
+	// closes on the same tick as game end.
+	private int[] readFinalScore()
+	{
+		Widget redScoreW  = client.getWidget(375, 12);
+		Widget blueScoreW = client.getWidget(375, 11);
+		int redScore  = (redScoreW  != null && redScoreW.getText()  != null) ? Math.max(0, parseWidgetValue(redScoreW.getText()))  : lastGameRedScore;
+		int blueScore = (blueScoreW != null && blueScoreW.getText() != null) ? Math.max(0, parseWidgetValue(blueScoreW.getText())) : lastGameBlueScore;
+		return new int[] { redScore, blueScore };
+	}
+
+	// Auto-clear at game end: chat summary, last result for the side panel, then reset.
+	// lastKnownGameSeconds is only set once a game timer was seen, so leaving the lobby (or the second
+	// of the two end-of-game triggers, after the first already reset) doesn't record a result.
+	private void finishGame()
+	{
+		if (config.showGameSummary()) printGameSummary();
+		if (panel != null && lastKnownGameSeconds >= 0)
+		{
+			int[] score = readFinalScore();
+			panel.setLastGameResult(score[0], score[1]);
+		}
+		resetKills();
 	}
 
 	// --- RESET ---
@@ -1192,6 +1252,7 @@ public class ZealgainsPlugin extends Plugin
 		trackedObelisk = null; obeliskWarnActive = false;
 		lastGameRedScore = 0; lastGameBlueScore = 0; lastKnownGameSeconds = -1;
 		prevTimeAlertSeconds = -1;
+		activityWarned = false;
 		lobbyPlayerCount = 0; lobbyCountSet = false; prevLobbyTimerSeconds = -1;
 
 		if (panel != null)
@@ -1276,6 +1337,46 @@ public class ZealgainsPlugin extends Plugin
 			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
 					"<col=" + colorToHex(config.timeAlertColor()) + ">Zealgains: Timer alert — " + timeStr + " left</col>", null);
 			notifier.notify(config.timeAlertNotification(), "Soul Wars timer: " + timeStr + " left");
+		}
+	}
+
+	// Fires the Activity Warning once each time the activity bar drops to/below the configured percent.
+	// Only while on a team (varbit 3815), and never at 0 — the bar can reset to 0 as the game ends,
+	// and at 0 you have already been kicked.
+	private void checkActivityWarning(int activity)
+	{
+		int threshold = config.activityWarningThreshold();
+		if (!config.activityWarning() || activity * 100 > threshold * ACTIVITY_MAX)
+		{
+			activityWarned = false;
+			return;
+		}
+		if (activityWarned || activity <= 0 || client.getVarbitValue(VARBIT_SOUL_WARS_TEAM) == 0) return;
+		activityWarned = true;
+
+		int percent = activity * 100 / ACTIVITY_MAX;
+		client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
+				"<col=" + colorToHex(config.activityWarningColor()) + ">Zealgains: Activity at " + percent + "% — do something before you are kicked!</col>", null);
+		notifier.notify(config.activityWarningNotification(), "Soul Wars activity at " + percent + "%");
+
+		// Flash-only notification: RuneLite skips notifications entirely while the client is focused
+		// unless sendWhenFocused is set, and override=true stops the global notification settings
+		// (tray popup, sound, focus) from being applied on top. Sent after the notification above
+		// so this flash wins if the user's own notification also flashes.
+		FlashNotification flash = config.activityWarningFlash().flash;
+		if (flash != FlashNotification.DISABLED)
+		{
+			notifier.notify(Notification.ON
+					.withOverride(true)
+					.withInitialized(true)
+					.withTray(false)
+					.withRequestFocus(RequestFocusType.OFF)
+					.withSound(NotificationSound.OFF)
+					.withGameMessage(false)
+					.withSendWhenFocused(true)
+					.withFlash(flash)
+					.withFlashColor(config.activityWarningFlashColor()),
+					"Soul Wars activity at " + percent + "%");
 		}
 	}
 
@@ -1844,7 +1945,10 @@ public class ZealgainsPlugin extends Plugin
 
 	// --- BAN LIST FETCH ---
 
-	private void fetchBanList()
+	/**
+	 * @param manual true for ::zgsync, which always reports the result even when the update message is turned off
+	 */
+	private void fetchBanList(boolean manual)
 	{
 		if (!config.enableBanList() || config.banListUrl().trim().isEmpty())
 		{
@@ -1852,6 +1956,7 @@ public class ZealgainsPlugin extends Plugin
 			return;
 		}
 
+		lastBanListFetch = System.currentTimeMillis();
 		String baseUrl = config.banListUrl().trim();
 		String requestUrl = baseUrl + (baseUrl.contains("?") ? "&v=" : "?v=") + System.currentTimeMillis();
 
@@ -1866,8 +1971,7 @@ public class ZealgainsPlugin extends Plugin
 			public void onFailure(Call call, IOException e)
 			{
 				log.error("Zealgains: Failed to fetch ban list from provided URL", e);
-				clientThread.invokeLater(() ->
-						client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Zealgains: Failed to fetch ban list.", null));
+				clientThread.invokeLater(() -> postBanListMessage("Zealgains: Failed to fetch ban list."));
 			}
 
 			@Override
@@ -1890,18 +1994,45 @@ public class ZealgainsPlugin extends Plugin
 					log.info("Zealgains: Successfully loaded {} banned players.", bannedPlayers.size());
 					int count = bannedPlayers.size();
 					clientThread.invokeLater(() -> {
-						client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Zealgains: Successfully loaded " + count + " banned players.", null);
+						if (manual || config.banListUpdateMessage())
+						{
+							postBanListMessage("Zealgains: Successfully loaded " + count + " banned players.");
+						}
 						refreshChatHighlights();
 					});
 				}
 				else
 				{
-					clientThread.invokeLater(() ->
-							client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Zealgains: Failed to load ban list. Response not successful.", null));
+					clientThread.invokeLater(() -> postBanListMessage("Zealgains: Failed to load ban list. Response not successful."));
 				}
 				response.close();
 			}
 		});
+	}
+
+	// Client thread only, for config changes. Fetches now if logged in (a deliberate settings change, so not
+	// held to the 5-minute gate), otherwise queues it like any other automatic refresh (see banListFetchPending).
+	private void requestBanListRefresh()
+	{
+		if (client.getGameState() == GameState.LOGGED_IN)
+		{
+			banListFetchPending = false;
+			fetchBanList(false);
+		}
+		else
+		{
+			banListFetchPending = true;
+		}
+	}
+
+	// Client thread only. Dropped if the player logged out while the fetch was in flight — the list is
+	// still applied, only the chat line is skipped.
+	private void postBanListMessage(String message)
+	{
+		if (client.getGameState() == GameState.LOGGED_IN && client.getLocalPlayer() != null)
+		{
+			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message, null);
+		}
 	}
 
 	@Provides
