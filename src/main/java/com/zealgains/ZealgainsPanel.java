@@ -56,7 +56,15 @@ public class ZealgainsPanel extends PluginPanel
         layoutPanel.add(title);
         layoutPanel.add(Box.createRigidArea(new Dimension(0, 6)));
 
-        JLabel ranksNotice = new JLabel("Ask a rank for rules and methods");
+        // Opens the in-game rules window (same as right-click overlay -> ZG Rules)
+        JButton rulesButton = new JButton("ZG Rules");
+        rulesButton.setToolTipText("Show the Zeal Gains rules in a window in the game");
+        rulesButton.addActionListener(e -> plugin.openRulesWindow());
+        rulesButton.setAlignmentX(Component.CENTER_ALIGNMENT);
+        layoutPanel.add(rulesButton);
+        layoutPanel.add(Box.createRigidArea(new Dimension(0, 6)));
+
+        JLabel ranksNotice = new JLabel("Ask a rank for methods");
         ranksNotice.setForeground(Color.LIGHT_GRAY);
         ranksNotice.setAlignmentX(Component.CENTER_ALIGNMENT);
         layoutPanel.add(ranksNotice);

@@ -8,6 +8,7 @@ import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.FlashNotification;
 import net.runelite.client.config.Notification;
 import net.runelite.client.config.Range;
+import net.runelite.client.config.Units;
 
 import java.awt.Color;
 
@@ -59,6 +60,75 @@ public interface ZealgainsConfig extends Config
 		{
 			this.label = label;
 			this.flash = flash;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	// Kick Log time/date formats. Constant names match the old Kick History plugin's, so its saved
+	// settings can be imported as-is (see ZealgainsKickLog.importKickHistorySettings).
+	enum KickLogTimeFormat
+	{
+		TWELVE_HOUR("12-hour (7:12 PM)"),
+		TWENTY_FOUR_HOUR("24-hour (19:12)");
+
+		private final String label;
+
+		KickLogTimeFormat(String label)
+		{
+			this.label = label;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	// Language of the in-game "ZG Rules" window (ZealgainsRulesWindow holds the translations)
+	enum RulesLanguage
+	{
+		ENGLISH("English", "EN"),
+		SPANISH("Español", "ES"),
+		FRENCH("Français", "FR"),
+		DUTCH("Nederlands", "NL");
+
+		private final String label;
+		private final String code;
+
+		RulesLanguage(String label, String code)
+		{
+			this.label = label;
+			this.code = code;
+		}
+
+		String getCode()
+		{
+			return code;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	enum KickLogDateFormat
+	{
+		NUMERIC("Numeric (05/11/2026)"),
+		NAMED("Named (May 11th)");
+
+		private final String label;
+
+		KickLogDateFormat(String label)
+		{
+			this.label = label;
 		}
 
 		@Override
@@ -178,10 +248,23 @@ public interface ZealgainsConfig extends Config
 	}
 
 	@ConfigItem(
+			keyName = "summaryLastFollowed",
+			name = "Summary: Last Followed",
+			description = "Add a \"Last followed\" line to the End-of-Game Summary: the last player you right-clicked "
+					+ "\u2192 Follow during the game, and the game time when you did",
+			position = 6,
+			section = generalSection
+	)
+	default boolean summaryLastFollowed()
+	{
+		return false;
+	}
+
+	@ConfigItem(
 			keyName = "showGameStatus",
 			name = "Show Timer & Score",
 			description = "Display the live game timer and current kill score in the overlay and side panel",
-			position = 6,
+			position = 7,
 			section = generalSection
 	)
 	default boolean showGameStatus()
@@ -193,7 +276,7 @@ public interface ZealgainsConfig extends Config
 			keyName = "hideOutsideSoulWars",
 			name = "Hide Overlay Outside Game",
 			description = "Only show the on-screen overlay when inside a Soul Wars game",
-			position = 7,
+			position = 8,
 			section = generalSection
 	)
 	default boolean hideOutsideSoulWars()
@@ -206,7 +289,7 @@ public interface ZealgainsConfig extends Config
 			name = "Dump Alert (Chat)",
 			description = "<html>Shows a team-directed chat message when the avatar is ready to dump (e.g. <b>Red team: Avatar is ready for the 3rd dump</b>).<br><br>"
 					+ "Toggle off to silence in-game chat messages while keeping the RuneLite notification (controlled separately below).</html>",
-			position = 8,
+			position = 9,
 			section = generalSection
 	)
 	default boolean avatarAlertChat()
@@ -220,7 +303,7 @@ public interface ZealgainsConfig extends Config
 			description = "<html>Sends a RuneLite popup or sound notification when it is time to dump.<br><br>"
 					+ "The chat message is controlled separately by <b>Dump Alert (Chat)</b> above.<br><br>"
 					+ "Requires 16+ soul fragments. Kill 1 suppressed. Kill 5 fires only when the dump window opens (5:00, or 4:45 with 40+ players in the game).</html>",
-			position = 9,
+			position = 10,
 			section = generalSection
 	)
 	default Notification avatarAlerts()
@@ -233,7 +316,7 @@ public interface ZealgainsConfig extends Config
 			name = "Kill-5 Pre-Warning",
 			description = "<html>Fires a chat warning at <b>5:15</b> and again at <b>5:05</b> when kill 5 is next but the dump window has not opened yet.<br><br>"
 					+ "Winning team sees the exact safe time (<b>Do not dump until 5:00 on the timer</b>). Losing team sees nothing.</html>",
-			position = 10,
+			position = 11,
 			section = generalSection
 	)
 	default boolean showKill5PreWarning()
@@ -246,7 +329,7 @@ public interface ZealgainsConfig extends Config
 			name = "Show Fragment Count",
 			description = "<html>Adds a <b>Frags: ##</b> line to the overlay showing your current soul fragment count during a game.<br><br>"
 					+ "Useful for tracking whether you have the 16-fragment minimum needed for a dump.</html>",
-			position = 11,
+			position = 12,
 			section = generalSection
 	)
 	default boolean showFragCount()
@@ -282,6 +365,9 @@ public interface ZealgainsConfig extends Config
 					+ "overlay font setting. The border automatically resizes to fit the text. Hold <b>Alt</b> and drag the overlay to move it on screen.<br><br>"
 					+ "<font color='#FFB347'>End-of-Game Summary</font><br>"
 					+ "Prints caller assignments, final score, and time remaining to chat at game end. <b>Requires Auto-Clear to be enabled.</b><br><br>"
+					+ "<font color='#FFB347'>Summary: Last Followed</font><br>"
+					+ "Off by default. Adds a <b>Last followed</b> line to the summary: the last player you right-clicked and chose "
+					+ "<b>Follow</b> on during the game, with the game time when you did. Only follows inside a Soul Wars game count.<br><br>"
 					+ "<font color='#FFB347'>Dump Alert (Chat)</font><br>"
 					+ "Shows a team-directed chat message when the avatar is ready to dump (e.g. <b>Red team: Avatar is ready for the 3rd dump</b>). "
 					+ "Toggle off to silence in-game chat while keeping the RuneLite notification below.<br><br>"
@@ -324,13 +410,154 @@ public interface ZealgainsConfig extends Config
 	}
 
 	// ─────────────────────────────────────────────
+	// KICK LOG (merged in from the Kick History plugin)
+	// ─────────────────────────────────────────────
+
+	@ConfigSection(
+			name = "Kick Log",
+			description = "Log your own Friends Chat kicks to a side panel and a Discord webhook",
+			position = 8,
+			closedByDefault = true
+	)
+	String kickLogSection = "kickLogSection";
+
+	@ConfigItem(
+			keyName = "kickLogNotice",
+			name = "<html><body width='170'>"
+					+ "<font color='#A0A0A0'>For ranks who can <b>kick</b> from the FC. Logs only <b>your own</b> kicks, "
+					+ "and only once the server confirms the kick went through.<br><br>"
+					+ "Replaces the separate <b>Kick History</b> plugin. Its settings are copied here automatically; "
+					+ "uninstall it once this is on, or every kick is posted twice.</font>"
+					+ "</body></html>",
+			description = "",
+			position = -1,
+			section = kickLogSection
+	)
+	default boolean kickLogNotice()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+			keyName = "kickLogEnabled",
+			name = "Enable Kick Log",
+			description = "<html>Turns the Kick Log on: a side panel list of the players you kick, and (optionally) a Discord card.<br><br>"
+					+ "A kick is logged only when you click <b>Kick</b> on a player in a Target FC, the server replies "
+					+ "<i>\"Your request to kick/ban this user was successful.\"</i>, and that player leaves the FC.</html>",
+			position = 0,
+			section = kickLogSection
+	)
+	default boolean kickLogEnabled()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+			keyName = "kickLogTargetFc",
+			name = "Target FC Name",
+			description = "<html>Owner name(s) of the Friends Chat(s) to log kicks in, separated by commas "
+					+ "(e.g. <b>zealgains, zeal_gains</b>).<br><br>Nothing is logged while this is empty.</html>",
+			position = 1,
+			section = kickLogSection
+	)
+	default String kickLogTargetFc()
+	{
+		return "";
+	}
+
+	@ConfigItem(
+			keyName = "kickLogShowPanel",
+			name = "Show Side Panel Icon",
+			description = "Show the Kick Log icon in the sidebar (a list of this session's kicks with Copy All / Clear Log). "
+					+ "The list's time and date formats are picked at the top of that panel.",
+			position = 2,
+			section = kickLogSection
+	)
+	default boolean kickLogShowPanel()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+			keyName = "kickLogTimeFormat",
+			name = "Panel Time Format",
+			description = "Time format in the Kick Log panel. Set from the dropdown in the panel itself.",
+			position = 3,
+			section = kickLogSection,
+			hidden = true
+	)
+	default KickLogTimeFormat kickLogTimeFormat()
+	{
+		return KickLogTimeFormat.TWELVE_HOUR;
+	}
+
+	@ConfigItem(
+			keyName = "kickLogDateFormat",
+			name = "Panel Date Format",
+			description = "Date format in the Kick Log panel. Set from the dropdown in the panel itself.",
+			position = 4,
+			section = kickLogSection,
+			hidden = true
+	)
+	default KickLogDateFormat kickLogDateFormat()
+	{
+		return KickLogDateFormat.NAMED;
+	}
+
+	@ConfigItem(
+			keyName = "kickLogWebhookEnabled",
+			name = "Enable Discord Webhook",
+			description = "<html>Post kicks to Discord. The card appears as soon as your first kick goes through, and "
+					+ "each further kick is added to it until you stop clicking Kick for the <b>Card Group Time</b> (retries count) "
+					+ "and 5 seconds pass without a kick going through.<br><br>"
+					+ "Players on the AKL get their own <b>User on AKL</b> card straight away. This uses the ban list loaded by "
+					+ "<b>Enable Ban List Highlight</b> (ZG Ranks Settings); with that off, they're grouped like any other kick.</html>",
+			position = 5,
+			section = kickLogSection
+	)
+	default boolean kickLogWebhookEnabled()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+			keyName = "kickLogWebhookUrl",
+			name = "Discord Webhook URL",
+			description = "<html>Discord channel → Edit Channel → Integrations → Webhooks → New Webhook → Copy Webhook URL.<br><br>"
+					+ "A green <b>Kick Log Connected</b> card is posted when you paste a new URL or turn the webhook on.</html>",
+			position = 6,
+			section = kickLogSection,
+			secret = true
+	)
+	default String kickLogWebhookUrl()
+	{
+		return "";
+	}
+
+	@ConfigItem(
+			keyName = "kickLogCardGroupSeconds",
+			name = "Card Group Time",
+			description = "<html>How long the Discord card stays open after your last <b>Kick</b> click (retries count). "
+					+ "Kicks within this time are added to the same card; kicking again after it starts a new card.<br><br>"
+					+ "15 to 45 seconds. Raise it if one sweep keeps splitting into two cards.</html>",
+			position = 7,
+			section = kickLogSection
+	)
+	@Range(min = 15, max = 45)
+	@Units(Units.SECONDS)
+	default int kickLogCardGroupSeconds()
+	{
+		return 20;
+	}
+
+	// ─────────────────────────────────────────────
 	// OVERLAY USAGE
 	// ─────────────────────────────────────────────
 
 	@ConfigSection(
 			name = "Overlay Usage",
 			description = "How to read the on-screen call tracker overlay",
-			position = 8,
+			position = 9,
 			closedByDefault = true
 	)
 	String overlayGuideSection = "overlayGuideSection";
@@ -626,6 +853,62 @@ public interface ZealgainsConfig extends Config
 			closedByDefault = true
 	)
 	String rulesGuideSection = "rulesGuideSection";
+
+	// Acts as a button: ticking it opens the ZG Rules window, then the plugin unticks it again
+	@ConfigItem(
+			keyName = "openRulesWindow",
+			name = "Open ZG Rules",
+			description = "Tick to open the ZG Rules window in game. It unticks itself straight away. "
+					+ "You need to be logged in to see the window.",
+			position = -4,
+			section = rulesGuideSection
+	)
+	default boolean openRulesWindow()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+			keyName = "rulesLanguage",
+			name = "ZG Rules Language",
+			description = "Language of the ZG Rules window (right-click the overlay → ZG Rules, or the side panel button). "
+					+ "You can also change it with the language button in the window itself.",
+			position = -3,
+			section = rulesGuideSection
+	)
+	default RulesLanguage rulesLanguage()
+	{
+		return RulesLanguage.ENGLISH;
+	}
+
+	@Range(min = 30, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(
+			keyName = "rulesOpacity",
+			name = "ZG Rules Opacity",
+			description = "How solid the ZG Rules window's background is. Lower it to see the game through the window; "
+					+ "the text always stays fully visible.",
+			position = -2,
+			section = rulesGuideSection
+	)
+	default int rulesOpacity()
+	{
+		return 100;
+	}
+
+	@ConfigItem(
+			keyName = "showRulesHint",
+			name = "ZG Rules Hint",
+			description = "Each time you start the client, the first time you're in the Zealgains FC a chat message "
+					+ "tells you where the ZG rules are (::zgrules, the overlay's right-click menu, or the side panel). "
+					+ "Turn off to hide it.",
+			position = -1,
+			section = rulesGuideSection
+	)
+	default boolean showRulesHint()
+	{
+		return true;
+	}
 
 	@ConfigItem(
 			keyName = "guideRules",
@@ -1048,7 +1331,7 @@ public interface ZealgainsConfig extends Config
 	@ConfigSection(
 			name = "Developer Options",
 			description = "Advanced overrides — not needed for normal use",
-			position = 9,
+			position = 10,
 			closedByDefault = true
 	)
 	String devSection = "devSection";
@@ -1092,7 +1375,7 @@ public interface ZealgainsConfig extends Config
 					+ "• You are <b>in the game without a specific kill call</b><br><br>"
 					+ "Who sees it is controlled by <b>Dump Warning Visibility</b>.<br><br>"
 					+ "Pair with <b>Prevent Dumps When Not Ready</b> to also move Sacrifice off left-click.</html>",
-			position = 12,
+			position = 13,
 			section = generalSection
 	)
 	default boolean highlightObelisk()
@@ -1106,7 +1389,7 @@ public interface ZealgainsConfig extends Config
 			description = "<html>Deprioritizes <b>Sacrifice-Fragments</b> on the Soul Obelisk when dumping would be wasted — "
 					+ "making <b>Walk Here</b> the default left-click. Right-click Sacrifice still works.<br><br>"
 					+ "Fires in the same four situations as the <b>Do Not Dump Warning</b>.</html>",
-			position = 13,
+			position = 14,
 			section = generalSection
 	)
 	default boolean preventOffColorDumps()
@@ -1121,7 +1404,7 @@ public interface ZealgainsConfig extends Config
 					+ "including spectators and players with no calls.<br><br>"
 					+ "<b>Smart Filter</b> — only active when the plugin can detect you are actively playing (Soul Wars team, cape, or call history). "
 					+ "Spectators will not see the warning or have their Sacrifice deprioritized.</html>",
-			position = 14,
+			position = 15,
 			section = generalSection
 	)
 	default DumpOverlayFilter dumpOverlayFilter()
@@ -1136,7 +1419,7 @@ public interface ZealgainsConfig extends Config
 					+ "(<b>20s</b> after it dies). Blue team only sees the Red avatar's timer, Red team only sees the Blue avatar's.<br><br>"
 					+ "Only shown to players with an active kill call or runner signup.<br><br>"
 					+ "Color is configurable under <b>Color Options → Avatar Respawn Timer</b>.</html>",
-			position = 15,
+			position = 16,
 			section = generalSection
 	)
 	default boolean showAvatarRespawnTimer()
@@ -1150,7 +1433,7 @@ public interface ZealgainsConfig extends Config
 			description = "<html>Sends a chat alert when the in-game timer (time left) reaches the time(s) you enter, e.g. <b>12:50</b>.<br><br>"
 					+ "Separate multiple times with commas: <b>12:50, 5:30</b>. Leave empty to turn off.<br><br>"
 					+ "Notification is controlled separately by <b>Alert at Time (Notification)</b> below.</html>",
-			position = 16,
+			position = 17,
 			section = generalSection
 	)
 	default String timeAlerts()
@@ -1162,7 +1445,7 @@ public interface ZealgainsConfig extends Config
 			keyName = "timeAlertNotification",
 			name = "Alert at Time (Notification)",
 			description = "<html>Sends a RuneLite popup or sound notification when an <b>Alert at Time</b> fires.</html>",
-			position = 17,
+			position = 18,
 			section = generalSection
 	)
 	default Notification timeAlertNotification()
@@ -1176,7 +1459,7 @@ public interface ZealgainsConfig extends Config
 			description = "<html>Sends a chat alert when your Soul Wars activity bar drops to the <b>Activity Warning %</b> below, "
 					+ "so you can do something before you are kicked for inactivity.<br><br>"
 					+ "Notification and screen flash are controlled separately below.</html>",
-			position = 18,
+			position = 19,
 			section = generalSection
 	)
 	default boolean activityWarning()
@@ -1189,7 +1472,7 @@ public interface ZealgainsConfig extends Config
 			keyName = "activityWarningThreshold",
 			name = "Activity Warning %",
 			description = "<html>The activity bar percent at which the <b>Activity Warning</b> fires.</html>",
-			position = 19,
+			position = 20,
 			section = generalSection
 	)
 	default int activityWarningThreshold()
@@ -1201,7 +1484,7 @@ public interface ZealgainsConfig extends Config
 			keyName = "activityWarningNotification",
 			name = "Activity Warning (Notification)",
 			description = "<html>Sends a RuneLite popup or sound notification when the <b>Activity Warning</b> fires.</html>",
-			position = 20,
+			position = 21,
 			section = generalSection
 	)
 	default Notification activityWarningNotification()
@@ -1215,7 +1498,7 @@ public interface ZealgainsConfig extends Config
 			description = "<html>Flashes the game screen when the <b>Activity Warning</b> fires — works even while RuneLite is focused.<br><br>"
 					+ "<b>Until interaction</b> keeps flashing until you move the mouse or press a key.<br><br>"
 					+ "Flash color is configurable under <b>Color Options → Activity Warning Flash</b>.</html>",
-			position = 21,
+			position = 22,
 			section = generalSection
 	)
 	default ActivityFlash activityWarningFlash()
