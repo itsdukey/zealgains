@@ -1,5 +1,6 @@
 package com.zealgains;
 
+import net.runelite.api.MenuAction;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
@@ -26,7 +27,7 @@ public class ZealgainsOverlay extends OverlayPanel
     private int widestContent;
 
     @Inject
-    private ZealgainsOverlay(ZealgainsPlugin plugin, ZealgainsConfig config)
+    private ZealgainsOverlay(ZealgainsPlugin plugin, ZealgainsConfig config, ZealgainsRulesWindow rulesWindow)
     {
         super(plugin);
         this.plugin = plugin;
@@ -34,6 +35,8 @@ public class ZealgainsOverlay extends OverlayPanel
         setPosition(OverlayPosition.TOP_LEFT);
         // The panel sizes itself to its content each frame, so manual resizing is disabled
         setResizable(false);
+        // Right-click the overlay → "ZG Rules" opens the in-game rules window
+        addMenuEntry(MenuAction.RUNELITE_OVERLAY, "ZG Rules", "Zealgains", e -> rulesWindow.open());
     }
 
     private Color tint(Color c)

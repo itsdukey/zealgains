@@ -26,6 +26,16 @@ public class ZealgainsPanel extends PluginPanel
     private final JLabel blueHeader = new JLabel("Blue Team");
     private final JLabel runnerHeader = new JLabel("Runners");
 
+    // Shown instead of the empty call lists between games
+    private final JPanel callsPanel = new JPanel();
+    private final JPanel idlePanel = new JPanel();
+    private final JLabel lastGameLabel = new JLabel();
+
+    // Swing EDT only
+    private boolean inGame = false;
+    private boolean hasCalls = false;
+    private boolean hasRunners = false;
+
     public ZealgainsPanel(ZealgainsPlugin plugin, ZealgainsConfig config)
     {
         super(false);
@@ -46,7 +56,15 @@ public class ZealgainsPanel extends PluginPanel
         layoutPanel.add(title);
         layoutPanel.add(Box.createRigidArea(new Dimension(0, 6)));
 
-        JLabel ranksNotice = new JLabel("Ask a rank for rules and methods");
+        // Opens the in-game rules window (same as right-click overlay -> ZG Rules)
+        JButton rulesButton = new JButton("ZG Rules");
+        rulesButton.setToolTipText("Show the Zeal Gains rules in a window in the game");
+        rulesButton.addActionListener(e -> plugin.openRulesWindow());
+        rulesButton.setAlignmentX(Component.CENTER_ALIGNMENT);
+        layoutPanel.add(rulesButton);
+        layoutPanel.add(Box.createRigidArea(new Dimension(0, 6)));
+
+        JLabel ranksNotice = new JLabel("Ask a rank for methods");
         ranksNotice.setForeground(Color.LIGHT_GRAY);
         ranksNotice.setAlignmentX(Component.CENTER_ALIGNMENT);
         layoutPanel.add(ranksNotice);
@@ -66,22 +84,41 @@ public class ZealgainsPanel extends PluginPanel
         layoutPanel.add(statusPanel);
         layoutPanel.add(Box.createRigidArea(new Dimension(0, 10)));
 
+        idlePanel.setLayout(new BoxLayout(idlePanel, BoxLayout.Y_AXIS));
+        idlePanel.setBackground(ColorScheme.DARK_GRAY_COLOR);
+        JLabel waitingLabel = new JLabel("Waiting for next game");
+        waitingLabel.setForeground(Color.LIGHT_GRAY);
+        waitingLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        idlePanel.add(waitingLabel);
+        lastGameLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        lastGameLabel.setVisible(false);
+        idlePanel.add(Box.createRigidArea(new Dimension(0, 6)));
+        idlePanel.add(lastGameLabel);
+        idlePanel.add(Box.createRigidArea(new Dimension(0, 15)));
+        layoutPanel.add(idlePanel);
+
+        callsPanel.setLayout(new BoxLayout(callsPanel, BoxLayout.Y_AXIS));
+        callsPanel.setBackground(ColorScheme.DARK_GRAY_COLOR);
+
         redContainer.setLayout(new BoxLayout(redContainer, BoxLayout.Y_AXIS));
         redContainer.setBackground(ColorScheme.DARK_GRAY_COLOR);
-        layoutPanel.add(createTeamSection(redHeader, redContainer));
-        layoutPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+        callsPanel.add(createTeamSection(redHeader, redContainer));
+        callsPanel.add(Box.createRigidArea(new Dimension(0, 10)));
 
         blueContainer.setLayout(new BoxLayout(blueContainer, BoxLayout.Y_AXIS));
         blueContainer.setBackground(ColorScheme.DARK_GRAY_COLOR);
-        layoutPanel.add(createTeamSection(blueHeader, blueContainer));
-        layoutPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+        callsPanel.add(createTeamSection(blueHeader, blueContainer));
+        callsPanel.add(Box.createRigidArea(new Dimension(0, 10)));
 
         runnerContainer.setLayout(new BoxLayout(runnerContainer, BoxLayout.Y_AXIS));
         runnerContainer.setBackground(ColorScheme.DARK_GRAY_COLOR);
         runnerWrapper = createTeamSection(runnerHeader, runnerContainer);
         runnerWrapper.setVisible(false);
-        layoutPanel.add(runnerWrapper);
-        layoutPanel.add(Box.createRigidArea(new Dimension(0, 15)));
+        callsPanel.add(runnerWrapper);
+        callsPanel.add(Box.createRigidArea(new Dimension(0, 15)));
+        layoutPanel.add(callsPanel);
+
+        updateIdleState();
 
         JButton resetButton = new JButton("Reset Calls");
         resetButton.addActionListener(e ->
@@ -111,6 +148,27 @@ public class ZealgainsPanel extends PluginPanel
         wrapper.add(header, BorderLayout.NORTH);
         wrapper.add(container, BorderLayout.CENTER);
         return wrapper;
+    }
+
+    // Swing EDT only. Between games (no timer, nothing tracked) show the idle notice instead of empty lists.
+    // Calls Outside Game keeps the lists up so the dev option can be tested from the lobby.
+    private void updateIdleState()
+    {
+        boolean idle = !inGame && !hasCalls && !hasRunners && !config.enableCallsOutsideGame();
+        idlePanel.setVisible(idle);
+        callsPanel.setVisible(!idle);
+    }
+
+    public void setLastGameResult(int redScore, int blueScore)
+    {
+        SwingUtilities.invokeLater(() ->
+        {
+            lastGameLabel.setForeground(config.overlayScoreColor());
+            lastGameLabel.setText("Last game: Red " + redScore + "  /  Blue " + blueScore);
+            lastGameLabel.setVisible(true);
+            revalidate();
+            repaint();
+        });
     }
 
     public void updateKills(Map<Integer, String> redKills, Map<Integer, String> blueKills)
@@ -145,6 +203,9 @@ public class ZealgainsPanel extends PluginPanel
                 blueContainer.add(label);
             }
 
+            hasCalls = !redKills.isEmpty() || !blueKills.isEmpty();
+            updateIdleState();
+
             revalidate();
             repaint();
         });
@@ -156,7 +217,7 @@ public class ZealgainsPanel extends PluginPanel
         int lobbyCount = plugin.getLobbyPlayerCount();
         SwingUtilities.invokeLater(() ->
         {
-            boolean inGame = timeRemaining != -1;
+            inGame = timeRemaining != -1;
             boolean showStatus = seconds >= 0;
 
             timerLabel.setForeground(config.overlayTimerColor());
@@ -189,6 +250,7 @@ public class ZealgainsPanel extends PluginPanel
             }
 
             statusPanel.setVisible(timerLabel.isVisible() || scoreLabel.isVisible() || playersLabel.isVisible());
+            updateIdleState();
 
             revalidate();
             repaint();
@@ -202,8 +264,9 @@ public class ZealgainsPanel extends PluginPanel
             runnerHeader.setForeground(config.overlayRunnersColor());
             runnerContainer.removeAll();
 
-            boolean hasRunners = !redRunners.isEmpty() || !blueRunners.isEmpty();
+            hasRunners = !redRunners.isEmpty() || !blueRunners.isEmpty();
             runnerWrapper.setVisible(hasRunners);
+            updateIdleState();
 
             if (!redRunners.isEmpty())
             {

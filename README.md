@@ -140,7 +140,10 @@ When a game ends and Auto-Clear is on, a summary prints to game chat (if enabled
 Red Calls — R1: PlayerA  R2: PlayerB  R3: PlayerC
 Blue Calls — B1: PlayerD  B2: PlayerE
 Final Score — Red 3 - Blue 2  —  Time remaining: 2:14
+Last followed — PlayerF (12:31 remaining)
 ```
+
+The **Last followed** line is optional (**General Settings → Summary: Last Followed**, off by default): it shows the last player you right-clicked and chose **Follow** on during the game, and the game time when you did. Only follows inside a Soul Wars game count.
 
 Colors for the header, team names, and score line are individually configurable under **Color Options**. Only fires on auto-clear; a manual reset skips it.
 
@@ -155,7 +158,22 @@ The plugin downloads a remote ban list and highlights matching FC members.
 - Set a raw URL to a plain-text file of banned names (one per line) in **ZG Ranks Settings → Ban List URL**
 - Highlighted in the configurable Ban List Color (default: red)
 - Optional notification when a banned player joins the FC
+- **Ban List Update Message** toggle hides the "Successfully loaded N banned players" chat message on startup and every 30-minute refresh (`::zgsync` still reports its result)
 - Use `::zgsync` to force-refresh the list (5-minute cooldown, rank-only)
+
+---
+
+## Kick Log
+
+For ranks who kick from the FC. Off by default (**Kick Log → Enable Kick Log**). Replaces the separate Kick History plugin.
+
+- Logs **only your own** kicks, and only once the server confirms them: you click **Kick** on a member of a **Target FC**, the server replies *"Your request to kick/ban this user was successful."*, and that player leaves the FC
+- **Side panel** list of this session's kicks (date, time, name) with **Copy All** and **Clear Log**, and **Time** / **Date** format dropdowns at the top. Turned on with **Show Side Panel Icon**. Keeps the last 200, cleared when RuneLite closes
+- **Discord webhook** (optional): the card is posted the moment your first kick goes through and updated with each further kick (`name · world · time` per line, then who kicked and from which FC) until you've gone the **Card Group Time** (15–45 s, default 20 s) without clicking Kick and 5 seconds without a kick going through. Re-clicking Kick because of the spam filter counts as a click. Up to 25 kicks or 2 minutes per card. F2P worlds are tagged `(F2P)`. A green **Kick Log Connected** card is posted when you paste a new webhook URL or turn the webhook on
+- **AKL kicks**: kicks of players on the ban list are posted straight away on their own **User on AKL** card instead of being grouped. Uses the list already loaded by **Enable Ban List Highlight**, so it downloads nothing extra (with that off, they're grouped like any other kick)
+- If you used Kick History, its settings are copied over the first time Zealgains starts. Uninstall Kick History once the Kick Log is on, or every kick is posted twice (the plugin warns you in chat at login)
+
+Kicks are posted only to the webhook URL you enter, and only the details listed above are sent.
 
 ---
 
@@ -179,6 +197,7 @@ The plugin tracks the majority world of the Friends Chat. Calls from players on 
 
 | Command | Description |
 |---------|-------------|
+| `::zgrules` | Opens the ZG Rules window |
 | `::zgsync` | Force-refreshes the ban list (5-minute cooldown; rank-only) |
 | `::zgteam` | Debug — prints team detection state to chat: varbit value, cached team, call-history team, resolved team, obelisk warn status, avatar respawn timers |
 
@@ -214,11 +233,12 @@ Sections appear top-to-bottom in this order in the config panel:
 |---------|----------|
 | **Rules Guide** | Call rules, dumping rules, and how to frag. |
 | **Valid Callouts** | Valid call formats, invalid examples, flagged-word list, and frag runner callouts. |
-| **General Settings** | Enable Fragging Features (master toggle), display mode, compact overlay, overlay font, auto-clear, end-of-game summary, timer/score, hide outside game, dump alerts, kill-5 pre-warning, frag count, obelisk highlight, prevent dumps, dump warning visibility, avatar respawn timer, alert at time, activity warning |
+| **General Settings** | Enable Fragging Features (master toggle), display mode, compact overlay, overlay font, auto-clear, end-of-game summary, last followed, timer/score, hide outside game, dump alerts, kill-5 pre-warning, frag count, obelisk highlight, prevent dumps, dump warning visibility, avatar respawn timer, alert at time, activity warning |
 | **General Settings Guide** | Descriptions of every General Settings option |
 | **Color Options** | Per-element color pickers and global opacity slider for alerts, overlay, and summaries |
 | **ZG Ranks Settings** | Rule break alerts, cross-world detection, FL/PM highlights, ban list, left-click add/remove on FC members — for ZG Star Ranks only |
 | **ZG Ranks Guide** | Rank commands (`!zgreset`, `::zgsync`) and explanations of every ZG Ranks option |
+| **Kick Log** | Log your own FC kicks to a side panel and Discord webhook, target FCs, side panel icon, card group time |
 | **Overlay Usage** | How to read the on-screen call tracker overlay |
 | **Developer Options** | Advanced overrides — not needed for normal play |
 
@@ -226,4 +246,19 @@ Sections appear top-to-bottom in this order in the config panel:
 
 ## Rules & Methods
 
-For rules and methods, please ask a Star Rank in FriendsChat.
+Type **`::zgrules`**, right-click the Zealgains overlay and choose **ZG Rules**, or press the **ZG Rules** button at the top of the Zealgains side panel, to open the Zealgains rules in a window inside the game, styled like the rules post on Discord: the zero-tolerance channel rules, how to prep for taxi games, what to do during a game, Zeal per team and the rules for fraggers.
+
+- A **Key Times** box at the top sums up the numbers people check most (taxi leaves 12:45, 3-call limit until 12:00, 5th kill timing, Zeal per team)
+- **Tabs** (Rules, Prep, In Game, Zeal, Fraggers) jump to each section
+- **Search**: click the search box and type to highlight every match; Enter or the arrows step through them. Esc or clicking anywhere else stops typing, and the game gets your keys back
+- **Languages**: English, Español, Français and Nederlands, from the language button in the window (e.g. **EN ▾**) or **Rules Guide → ZG Rules Language** in the settings. Tabs, title and search follow the language, and search ignores accents. In-game names (Nomad, Auto-Retaliate, Protect from Melee, Pile/DD) stay in English. Each translation ends with a glossary tab (Glosario / Lexique / Woordenlijst) explaining the English words the rest of the plugin and the clan chat use: call, r1–r5 / b1–b5, kill, frags, fragger, dump, avatar, runner, taxi, spawn, Pile/DD, cc, zeal, captures, lurking, off world, AFK, grief/crash, Star Ranks
+- **Zoom**: A− / A+ make the text smaller or bigger (80–200%), clicking the % resets it, and Ctrl + mouse wheel works too
+- Drag the title bar to move it, drag the bottom-right corner to resize it, and scroll with the mouse wheel or the scrollbar. On a wide window the text stays in a readable column
+- Close it with the **X** in the top-right corner, or **Esc**. **Ctrl+F** jumps to the search box. It reopens where you left it (same section, scroll position and search)
+- Times like **12:45** and **5:00** are shown in gold so they're easy to spot
+- **Rules Guide → ZG Rules Opacity** (30–100%) makes the background see-through; the text stays solid
+- Each time you start the client, the first time you're in the Zealgains FC a chat message tells you where the rules are. Turn it off with **ZG Rules Hint** (Rules Guide section)
+- The game keeps running: clicks and scrolling inside the window don't reach the game, and everything outside it plays as normal
+- Its position and size are remembered
+
+For methods, please ask a Star Rank in FriendsChat.
