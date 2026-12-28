@@ -332,7 +332,9 @@ public class ZealgainsPlugin extends Plugin
 		mouseManager.registerMouseListener(rulesWindow.mouseListener);
 		mouseManager.registerMouseWheelListener(rulesWindow.wheelListener);
 		keyManager.registerKeyListener(rulesWindow.keyListener);
-		resetKills();
+		// startUp/shutDown run on the Swing thread, and resetKills() reads the game timer widget. During a game
+		// that throws off the client thread, which made RuneLite abandon the start and leave the plugin dead.
+		clientThread.invokeLater(this::resetKills);
 
 		banListFetchPending = true;
 
@@ -361,7 +363,7 @@ public class ZealgainsPlugin extends Plugin
 		keyManager.unregisterKeyListener(rulesWindow.keyListener);
 		rulesWindow.close();
 		overlayManager.remove(rulesWindow);
-		resetKills();
+		clientThread.invokeLater(this::resetKills);
 		bannedPlayers.clear();
 		banListFetchPending = false;
 		// The list was just emptied, so the startup fetch on the next start mustn't wait for the cooldown
