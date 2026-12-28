@@ -12,7 +12,7 @@ Zealgains is built for Zealgains FC ranks and fraggers who need to coordinate ca
 
 ## Installation Note
 
-On a fresh install, the plugin's config panel sometimes doesn't appear right away — this is a known RuneLite client behavior on first-time Plugin Hub installs, not specific to Zealgains. If this happens, fully close and reopen RuneLite once; the config panel will be there after the restart.
+If Zealgains doesn't show up in your plugin list or doesn't seem to be working after you install it, close RuneLite completely and open it again.
 
 ---
 
